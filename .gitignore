@@ -1,0 +1,43 @@
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+env/
+
+# Node
+node_modules/
+dist/
+.cache/
+
+# ML artifacts
+ml/artifacts/*.pkl
+# Note: cardioai_model.joblib is small (~877 bytes) and required for deployment
+!ml/artifacts/cardioai_model.joblib
+!ml/artifacts/model_info.json
+ml/data/*.csv
+ml/data/*.data
+
+# Logs
+*.log
+logs/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# Uploads (temporary)
+backend/uploads/
