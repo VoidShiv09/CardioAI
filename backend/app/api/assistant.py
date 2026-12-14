@@ -11,6 +11,7 @@ Routes:
 from __future__ import annotations
 
 import sqlite3
+import os
 from pathlib import Path
 from typing import Annotated, Any, Optional
 
@@ -23,11 +24,16 @@ from app.services.assistant_service import check_rate_limit, generate_assistant_
 
 router = APIRouter(prefix="/assistant", tags=["Assistant"])
 
-_DB_PATH = Path(__file__).resolve().parents[2] / "uploads" / "users.db"
+_DB_PATH = Path(
+    os.getenv(
+        "DATABASE_PATH",
+        str(Path(__file__).resolve().parents[2] / "uploads" / "users.db")
+    )
+)
+_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
 
 def _ensure_pref_column() -> sqlite3.Connection:
-    _DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(_DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute(

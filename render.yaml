@@ -3,11 +3,12 @@ services:
     name: cardioai
     env: docker
     dockerfilePath: Dockerfile
+    healthCheckPath: /api/health
     plan: free
     region: oregon
     envVars:
       - key: PORT
         value: 10000
       - key: FRONTEND_URL
-        value: "*"
+        value: "https://cardio-ai-flax.vercel.app"
 

@@ -34,7 +34,6 @@ _RATE_LIMIT_STORE: dict[str, list[float]] = {}
 _RATE_LIMIT_MAX = 20
 _RATE_LIMIT_WINDOW = 60.0  # seconds
 
-
 def check_rate_limit(client_key: str) -> bool:
     now = time.time()
     timestamps = _RATE_LIMIT_STORE.get(client_key, [])

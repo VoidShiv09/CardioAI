@@ -28,7 +28,13 @@ router = APIRouter(prefix="/auth", tags=["Auth"])
 # ---------------------------------------------------------------------------
 # Safe SQLite User Profile Store (no passwords, no OTPs)
 # ---------------------------------------------------------------------------
-_DB_PATH = Path(__file__).resolve().parents[2] / "uploads" / "users.db"
+_DB_PATH = Path(
+    os.getenv(
+        "DATABASE_PATH",
+        str(Path(__file__).resolve().parents[2] / "uploads" / "users.db")
+    )
+)
+_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
 _OPTIONAL_COLUMNS = {
     "photo_url": "TEXT",
