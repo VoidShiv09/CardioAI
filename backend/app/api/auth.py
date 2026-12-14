@@ -1,207 +1,227 @@
 """
-FastAPI router — Phone Number + OTP Authentication.
+FastAPI router — Firebase Authentication & Safe User Profile Storage.
 
 Routes:
-  POST /api/auth/otp/send    → Generate & send 6-digit OTP (with dev mode fallback)
-  POST /api/auth/otp/verify  → Verify OTP, issue JWT access token
-  GET  /api/auth/me          → Return current authenticated user
-  POST /api/auth/login       → Legacy email/password login (optional)
-  POST /api/auth/register    → Legacy register (optional)
+  POST /api/auth/session  → Verify Firebase ID token & upsert safe user profile
+  GET  /api/auth/me       → Return current authenticated user profile
+  PUT  /api/auth/profile  → Update optional personal info for current authenticated user
 """
 
 from __future__ import annotations
-import time
-import secrets
+
 import logging
+import re
+import sqlite3
+import time
+from pathlib import Path
 from typing import Annotated, Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field, field_validator
 
-from app.security.jwt_handler import create_access_token, get_current_user
+from app.security.firebase_auth import get_current_firebase_user
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
 # ---------------------------------------------------------------------------
-# In-memory session & user stores
+# Safe SQLite User Profile Store (no passwords, no OTPs)
 # ---------------------------------------------------------------------------
+_DB_PATH = Path(__file__).resolve().parents[2] / "uploads" / "users.db"
 
-# { phone: { "otp": str, "expires_at": float, "attempts": int } }
-_OTP_STORE: dict[str, dict[str, Any]] = {}
-
-# { phone_or_email: { "phone": str, "name": str, "created_at": float } }
-_USERS: dict[str, dict[str, Any]] = {}
-
-
-# ---------------------------------------------------------------------------
-# Schemas
-# ---------------------------------------------------------------------------
-
-class SendOtpRequest(BaseModel):
-    phone: str = Field(..., min_length=10, max_length=15, description="Mobile number with country code")
-
-class SendOtpResponse(BaseModel):
-    status: str
-    message: str
-    phone: str
-    dev_otp: Optional[str] = Field(None, description="Clear development-mode OTP for testing")
-
-class VerifyOtpRequest(BaseModel):
-    phone: str = Field(..., min_length=10, max_length=15)
-    otp: str = Field(..., min_length=4, max_length=6)
-
-class TokenResponse(BaseModel):
-    access_token: str
-    token_type: str = "bearer"
-    phone: str
-    name: str
-
-class UserResponse(BaseModel):
-    phone: str
-    name: str
-
-class LoginRequest(BaseModel):
-    email: str
-    password: str
-
-class RegisterRequest(BaseModel):
-    email: str
-    password: str
-    name: str = ""
+_OPTIONAL_COLUMNS = {
+    "photo_url": "TEXT",
+    "city": "TEXT",
+    "state": "TEXT",
+    "mobile_number": "TEXT",
+    "date_of_birth": "TEXT",
+    "gender": "TEXT",
+}
 
 
-# ---------------------------------------------------------------------------
-# Phone + OTP Endpoints
-# ---------------------------------------------------------------------------
-
-@router.post(
-    "/otp/send",
-    response_model=SendOtpResponse,
-    summary="Send OTP to phone number",
-    description="Generates an OTP and simulates dispatch in development mode with clear disclosure.",
-)
-async def send_otp(req: SendOtpRequest) -> SendOtpResponse:
-    clean_phone = "".join(ch for ch in req.phone if ch.isdigit() or ch == "+")
-    if len(clean_phone.replace("+", "")) < 10:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Please provide a valid phone number with at least 10 digits.",
+def _get_db() -> sqlite3.Connection:
+    _DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(_DB_PATH)
+    conn.row_factory = sqlite3.Row
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS users (
+            uid TEXT PRIMARY KEY,
+            email TEXT,
+            phone TEXT,
+            name TEXT,
+            provider TEXT,
+            email_verified INTEGER DEFAULT 0,
+            photo_url TEXT,
+            city TEXT,
+            state TEXT,
+            mobile_number TEXT,
+            date_of_birth TEXT,
+            gender TEXT,
+            created_at REAL,
+            last_login REAL
         )
+        """
+    )
+    existing_cols = {
+        row["name"] for row in conn.execute("PRAGMA table_info(users)").fetchall()
+    }
+    for col_name, col_type in _OPTIONAL_COLUMNS.items():
+        if col_name not in existing_cols:
+            conn.execute(f"ALTER TABLE users ADD COLUMN {col_name} {col_type}")
+    conn.commit()
+    return conn
 
-    # Rate limiting: max 1 request every 15 seconds per phone
-    existing = _OTP_STORE.get(clean_phone)
-    if existing and time.time() < existing.get("expires_at", 0) - 285:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="An OTP was recently requested. Please wait 15 seconds before retrying.",
-        )
 
-    # Generate 6-digit secure numeric code
-    otp_code = f"{secrets.randbelow(900000) + 100000}"
-    expires_at = time.time() + 300  # valid for 5 minutes
-
-    _OTP_STORE[clean_phone] = {
-        "otp": otp_code,
-        "expires_at": expires_at,
-        "attempts": 0,
+def _row_to_profile(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "uid": row["uid"],
+        "email": row["email"],
+        "phone": row["phone"],
+        "name": row["name"] or "User",
+        "provider": row["provider"] or "google.com",
+        "email_verified": bool(row["email_verified"]),
+        "photo_url": row["photo_url"],
+        "city": row["city"] or "",
+        "state": row["state"] or "",
+        "mobile_number": row["mobile_number"] or "",
+        "date_of_birth": row["date_of_birth"] or "",
+        "gender": row["gender"] or "",
     }
 
-    logger.info("Generated OTP for %s: %s (expires in 300s)", clean_phone, otp_code)
 
-    return SendOtpResponse(
-        status="success",
-        message="Verification code sent! (Development Mode: use the code shown below)",
-        phone=clean_phone,
-        dev_otp=otp_code,
-    )
+def _upsert_user(decoded_token: dict[str, Any]) -> dict[str, Any]:
+    uid = decoded_token["uid"]
+    email = decoded_token.get("email")
+    phone = decoded_token.get("phone_number")
+    name = decoded_token.get("name") or (email.split("@")[0] if email else phone) or "User"
+    photo_url = decoded_token.get("picture")
+    provider = decoded_token.get("firebase", {}).get("sign_in_provider", "google.com")
+    email_verified = 1 if decoded_token.get("email_verified") else 0
+    now = time.time()
+
+    with _get_db() as conn:
+        existing = conn.execute("SELECT created_at FROM users WHERE uid = ?", (uid,)).fetchone()
+        created_at = existing["created_at"] if existing else now
+        conn.execute(
+            """
+            INSERT INTO users (uid, email, phone, name, provider, email_verified, photo_url, created_at, last_login)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(uid) DO UPDATE SET
+                email = excluded.email,
+                phone = COALESCE(excluded.phone, users.phone),
+                name = excluded.name,
+                provider = excluded.provider,
+                email_verified = excluded.email_verified,
+                photo_url = COALESCE(excluded.photo_url, users.photo_url),
+                last_login = excluded.last_login
+            """,
+            (uid, email, phone, name, provider, email_verified, photo_url, created_at, now),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM users WHERE uid = ?", (uid,)).fetchone()
+
+    return _row_to_profile(row)
+
+
+class UserProfileResponse(BaseModel):
+    uid: str
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    name: str
+    provider: str
+    email_verified: bool = False
+    photo_url: Optional[str] = None
+    city: str = ""
+    state: str = ""
+    mobile_number: str = ""
+    date_of_birth: str = ""
+    gender: str = ""
+
+
+class ProfileUpdateRequest(BaseModel):
+    city: Optional[str] = Field(default="", max_length=100)
+    state: Optional[str] = Field(default="", max_length=100)
+    mobile_number: Optional[str] = Field(default="", max_length=20)
+    date_of_birth: Optional[str] = Field(default="", max_length=20)
+    gender: Optional[str] = Field(default="", max_length=30)
+
+    @field_validator("mobile_number")
+    @classmethod
+    def validate_mobile(cls, v: Optional[str]) -> str:
+        val = (v or "").strip()
+        if not val:
+            return ""
+        digits = re.sub(r"\D", "", val)
+        if len(digits) < 7 or len(digits) > 15:
+            raise ValueError("Mobile number must contain between 7 and 15 digits.")
+        return val
+
+    @field_validator("date_of_birth")
+    @classmethod
+    def validate_dob(cls, v: Optional[str]) -> str:
+        val = (v or "").strip()
+        if not val:
+            return ""
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", val):
+            raise ValueError("Date of birth must be in YYYY-MM-DD format.")
+        return val
 
 
 @router.post(
-    "/otp/verify",
-    response_model=TokenResponse,
-    summary="Verify OTP and receive JWT access token",
+    "/session",
+    response_model=UserProfileResponse,
+    summary="Sync Firebase authenticated session",
 )
-async def verify_otp(req: VerifyOtpRequest) -> TokenResponse:
-    clean_phone = "".join(ch for ch in req.phone if ch.isdigit() or ch == "+")
-    session = _OTP_STORE.get(clean_phone)
-
-    if not session:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="No active OTP found for this phone number. Please request a new code.",
-        )
-
-    if time.time() > session["expires_at"]:
-        _OTP_STORE.pop(clean_phone, None)
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="This verification code has expired. Please request a fresh OTP.",
-        )
-
-    if session["attempts"] >= 5:
-        _OTP_STORE.pop(clean_phone, None)
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many invalid attempts. Please request a new OTP.",
-        )
-
-    if req.otp.strip() != session["otp"]:
-        session["attempts"] += 1
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid verification code. Please check and try again.",
-        )
-
-    # Verification succeeded — remove session and register/fetch user
-    _OTP_STORE.pop(clean_phone, None)
-    display_name = f"User {clean_phone[-4:]}"
-
-    if clean_phone not in _USERS:
-        _USERS[clean_phone] = {
-            "phone": clean_phone,
-            "name": display_name,
-            "created_at": time.time(),
-        }
-
-    token = create_access_token({"sub": clean_phone, "name": _USERS[clean_phone]["name"]})
-
-    return TokenResponse(
-        access_token=token,
-        token_type="bearer",
-        phone=clean_phone,
-        name=_USERS[clean_phone]["name"],
-    )
+async def sync_session(
+    decoded: Annotated[dict[str, Any], Depends(get_current_firebase_user)],
+) -> UserProfileResponse:
+    profile = _upsert_user(decoded)
+    return UserProfileResponse(**profile)
 
 
 @router.get(
     "/me",
-    response_model=UserResponse,
+    response_model=UserProfileResponse,
     summary="Get current authenticated user profile",
 )
-async def me(
-    payload: Annotated[dict, Depends(get_current_user)],
-) -> UserResponse:
-    identifier: str = payload.get("sub", "")
-    name: str = payload.get("name", "CardioAI User")
-
-    if identifier in _USERS:
-        name = _USERS[identifier].get("name", name)
-
-    return UserResponse(phone=identifier, name=name)
+async def get_me(
+    decoded: Annotated[dict[str, Any], Depends(get_current_firebase_user)],
+) -> UserProfileResponse:
+    profile = _upsert_user(decoded)
+    return UserProfileResponse(**profile)
 
 
-# ---------------------------------------------------------------------------
-# Legacy Email/Password Fallbacks
-# ---------------------------------------------------------------------------
+@router.put(
+    "/profile",
+    response_model=UserProfileResponse,
+    summary="Update optional personal information for current user",
+)
+async def update_profile(
+    payload: ProfileUpdateRequest,
+    decoded: Annotated[dict[str, Any], Depends(get_current_firebase_user)],
+) -> UserProfileResponse:
+    _upsert_user(decoded)
+    uid = decoded["uid"]
 
-@router.post("/login", response_model=TokenResponse)
-async def login(req: LoginRequest) -> TokenResponse:
-    token = create_access_token({"sub": req.email, "name": req.email.split("@")[0]})
-    return TokenResponse(access_token=token, phone=req.email, name=req.email.split("@")[0])
+    with _get_db() as conn:
+        conn.execute(
+            """
+            UPDATE users
+            SET city = ?, state = ?, mobile_number = ?, date_of_birth = ?, gender = ?
+            WHERE uid = ?
+            """,
+            (
+                (payload.city or "").strip(),
+                (payload.state or "").strip(),
+                (payload.mobile_number or "").strip(),
+                (payload.date_of_birth or "").strip(),
+                (payload.gender or "").strip(),
+                uid,
+            ),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM users WHERE uid = ?", (uid,)).fetchone()
 
-@router.post("/register", response_model=TokenResponse)
-async def register(req: RegisterRequest) -> TokenResponse:
-    token = create_access_token({"sub": req.email, "name": req.name or req.email.split("@")[0]})
-    return TokenResponse(access_token=token, phone=req.email, name=req.name or req.email.split("@")[0])
+    return UserProfileResponse(**_row_to_profile(row))

@@ -6,10 +6,39 @@ from __future__ import annotations
 import numpy as np
 
 class CardioLogisticRegression:
-    """Logistic Regression model trained with regularized gradient descent."""
-    def __init__(self, lr: float = 0.05, reg: float = 0.01, epochs: int = 3000):
-        self.lr = lr
+    """
+    Logistic Regression model trained with L-BFGS-B constrained optimization.
+
+    Supports per-feature sign constraints so that clinically-expected directional
+    relationships are preserved (e.g. elevated blood pressure must increase risk,
+    elevated glucose must increase risk).  Constraints are applied as non-negativity
+    bounds on individual weights via scipy.optimize.minimize with the L-BFGS-B solver.
+
+    Parameters
+    ----------
+    reg : float
+        L2 regularization strength (lambda).  Higher values = simpler model.
+    non_negative_idx : list[int] | None
+        Feature indices whose coefficients must be >= min_weight_floor.
+        All other features are unconstrained.
+    min_weight_floor : float
+        Minimum value enforced on constrained weights (default 0.0).
+    """
+
+    def __init__(
+        self,
+        reg: float = 0.1,
+        non_negative_idx: list | None = None,
+        min_weight_floor: float = 0.0,
+        # Legacy params accepted but ignored — kept for joblib backward-compat
+        lr: float = 0.05,
+        epochs: int = 3000,
+    ):
         self.reg = reg
+        self.non_negative_idx = non_negative_idx or []
+        self.min_weight_floor = min_weight_floor
+        # Legacy attributes (not used in new training, kept for API compat)
+        self.lr = lr
         self.epochs = epochs
         self.coef_ = None
         self.intercept_ = None
@@ -17,21 +46,42 @@ class CardioLogisticRegression:
     def _sigmoid(self, z):
         return 1.0 / (1.0 + np.exp(-np.clip(z, -250, 250)))
 
+    def _loss_grad(self, params, X, y):
+        n = len(y)
+        w, b = params[:-1], params[-1]
+        z = np.dot(X, w) + b
+        p = self._sigmoid(z)
+        diff = p - y
+        loss = -np.mean(y * np.log(p + 1e-12) + (1 - y) * np.log(1 - p + 1e-12))
+        loss += 0.5 * self.reg * np.dot(w, w)
+        grad_w = np.dot(X.T, diff) / n + self.reg * w
+        grad_b = np.mean(diff)
+        return loss, np.append(grad_w, grad_b)
+
     def fit(self, X, y):
-        n_samples, n_features = X.shape
-        w = np.zeros(n_features)
-        b = 0.0
+        from scipy.optimize import minimize
 
-        for _ in range(self.epochs):
-            z = np.dot(X, w) + b
-            p = self._sigmoid(z)
-            dw = (1.0 / n_samples) * np.dot(X.T, (p - y)) + (self.reg / n_samples) * w
-            db = (1.0 / n_samples) * np.sum(p - y)
-            w -= self.lr * dw
-            b -= self.lr * db
+        n_features = X.shape[1]
+        init = np.zeros(n_features + 1)
 
-        self.coef_ = np.array([w])
-        self.intercept_ = np.array([b])
+        # Build per-parameter bounds:  (None, None) = unconstrained
+        bounds = [(None, None)] * (n_features + 1)
+        for idx in self.non_negative_idx:
+            bounds[idx] = (self.min_weight_floor, None)
+        # bias is always unconstrained
+        bounds[-1] = (None, None)
+
+        result = minimize(
+            self._loss_grad,
+            init,
+            args=(X, y),
+            jac=True,
+            method="L-BFGS-B",
+            bounds=bounds,
+            options={"maxiter": 5000, "ftol": 1e-12, "gtol": 1e-8},
+        )
+        self.coef_ = np.array([result.x[:-1]])
+        self.intercept_ = np.array([result.x[-1]])
         return self
 
     def predict_proba(self, X):

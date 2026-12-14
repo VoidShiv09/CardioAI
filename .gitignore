@@ -2,6 +2,19 @@
 .env
 .env.local
 .env.*.local
+frontend/.env
+backend/.env
+
+# Firebase Service Account Keys & Private Keys
+*firebase-adminsdk*.json
+serviceAccountKey.json
+*.pem
+*.key
+
+# Local Databases
+*.db
+*.sqlite
+*.sqlite3
 
 # Python
 __pycache__/

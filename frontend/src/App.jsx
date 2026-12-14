@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useState } from 'react'
-import { BrowserRouter, Routes, Route } from 'react-router-dom'
-import { AuthProvider } from './hooks/useAuth'
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
+import { AuthProvider, useAuth } from './hooks/useAuth'
 import Navbar from './components/Navbar'
 import Sidebar from './components/Sidebar'
 import Footer from './components/Footer'
@@ -20,6 +20,7 @@ const About       = lazy(() => import('./pages/About'))
 const Privacy     = lazy(() => import('./pages/Privacy'))
 const Credits     = lazy(() => import('./pages/Credits'))
 const Login       = lazy(() => import('./pages/Login'))
+const Profile     = lazy(() => import('./pages/Profile'))
 
 function PageLoader() {
   return (
@@ -57,6 +58,19 @@ function Layout({ children }) {
   )
 }
 
+function ProtectedRoute({ children }) {
+  const { isAuthenticated, loading } = useAuth()
+  const location = useLocation()
+
+  if (loading) {
+    return <PageLoader />
+  }
+  if (!isAuthenticated) {
+    return <Navigate to="/login" state={{ from: location }} replace />
+  }
+  return children
+}
+
 export default function App() {
   return (
     <AuthProvider>
@@ -66,11 +80,12 @@ export default function App() {
             <Routes>
               <Route path="/"             element={<Home />} />
               <Route path="/login"        element={<Login />} />
-              <Route path="/assessment"   element={<Assessment />} />
-              <Route path="/results"      element={<Results />} />
-              <Route path="/reports"      element={<Reports />} />
-              <Route path="/ecg"          element={<ECG />} />
-              <Route path="/dashboard"    element={<Dashboard />} />
+              <Route path="/assessment"   element={<ProtectedRoute><Assessment /></ProtectedRoute>} />
+              <Route path="/results"      element={<ProtectedRoute><Results /></ProtectedRoute>} />
+              <Route path="/reports"      element={<ProtectedRoute><Reports /></ProtectedRoute>} />
+              <Route path="/ecg"          element={<ProtectedRoute><ECG /></ProtectedRoute>} />
+              <Route path="/dashboard"    element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
+              <Route path="/profile"      element={<ProtectedRoute><Profile /></ProtectedRoute>} />
               <Route path="/statistics"   element={<Statistics />} />
               <Route path="/how-it-works" element={<HowItWorks />} />
               <Route path="/about"        element={<About />} />

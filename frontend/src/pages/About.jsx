@@ -99,9 +99,9 @@ export default function About() {
         {/* Project Contributors Section Link */}
         <div className="bg-gradient-to-r from-navy-950 to-teal-950 rounded-2xl p-6 sm:p-8 text-white flex flex-col sm:flex-row items-center justify-between gap-6 shadow-md">
           <div className="space-y-1 text-center sm:text-left">
-            <h3 className="text-lg font-bold">Meet the Project Contributors</h3>
+            <h3 className="text-lg font-bold">Meet the Creator</h3>
             <p className="text-xs text-gray-300">
-              View contributor profiles and project acknowledgements for open-source libraries.
+              View the developer profile and project acknowledgements for open-source libraries.
             </p>
           </div>
           <Link to="/credits" className="btn-primary bg-teal-500 hover:bg-teal-400 text-navy-950 font-bold whitespace-nowrap">

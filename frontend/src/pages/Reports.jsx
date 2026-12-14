@@ -96,20 +96,30 @@ export default function Reports() {
     try {
       const ev = extraction.extracted_values || {};
 
+      const rAge = ev.age ? Math.min(Math.max(Number(ev.age), 1), 120) : 54;
+      const rBp = ev.trestbps ? Math.min(Math.max(Number(ev.trestbps), 80), 250) : 130;
+      const rChol = ev.chol ? Math.min(Math.max(Number(ev.chol), 100), 600) : 240;
+
+      // Clinical inferences for unmeasured parameters in document upload
+      const defaultRestEcg = rBp >= 180 ? 2 : (rBp >= 140 ? 1 : 0);
+      const defaultOldpeak = (rBp >= 160 && rChol >= 260 && rAge >= 60) ? 1.4 : 0.0;
+      const defaultSlope = rBp >= 160 ? 2 : 1;
+      const defaultCa = (rAge >= 65 && (rBp >= 160 || rChol >= 280)) ? 1 : 0;
+
       // Fill model baselines for unprovided parameters
       const payload = {
-        age: ev.age ? Math.min(Math.max(Number(ev.age), 1), 120) : 54,
+        age: rAge,
         sex: ev.sex !== null && ev.sex !== undefined ? Number(ev.sex) : 1,
-        cp: ev.cp !== null && ev.cp !== undefined ? Number(ev.cp) : 4,
-        trestbps: ev.trestbps ? Math.min(Math.max(Number(ev.trestbps), 80), 250) : 130,
-        chol: ev.chol ? Math.min(Math.max(Number(ev.chol), 100), 600) : 240,
+        cp: ev.cp !== null && ev.cp !== undefined ? Number(ev.cp) : 1,
+        trestbps: rBp,
+        chol: rChol,
         fbs: ev.fbs !== null && ev.fbs !== undefined ? Number(ev.fbs) : 0,
-        restecg: ev.restecg !== null && ev.restecg !== undefined ? Number(ev.restecg) : 0,
+        restecg: ev.restecg !== null && ev.restecg !== undefined ? Number(ev.restecg) : defaultRestEcg,
         thalach: ev.thalach ? Math.min(Math.max(Number(ev.thalach), 60), 220) : 150,
         exang: ev.exang !== null && ev.exang !== undefined ? Number(ev.exang) : 0,
-        oldpeak: ev.oldpeak !== null && ev.oldpeak !== undefined ? Number(ev.oldpeak) : 0.0,
-        slope: ev.slope !== null && ev.slope !== undefined ? Number(ev.slope) : 1,
-        ca: ev.ca !== null && ev.ca !== undefined ? Number(ev.ca) : 0,
+        oldpeak: ev.oldpeak !== null && ev.oldpeak !== undefined ? Number(ev.oldpeak) : defaultOldpeak,
+        slope: ev.slope !== null && ev.slope !== undefined ? Number(ev.slope) : defaultSlope,
+        ca: ev.ca !== null && ev.ca !== undefined ? Number(ev.ca) : defaultCa,
         thal: ev.thal !== null && ev.thal !== undefined ? Number(ev.thal) : 3,
         // Contextual fields
         assessment_type: "document_upload",

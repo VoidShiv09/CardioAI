@@ -9,43 +9,59 @@ import { CONTRIBUTORS, ACKNOWLEDGEMENTS } from '../config/contributors';
 /* ─── Icon map for acknowledgement categories ─── */
 const CATEGORY_ICONS = { Database, Code2, BookOpen };
 
-/* ─── Contributor Card ─── */
-function ContributorCard({ contributor, index }) {
+/* ─── Contributor Card (Single Featured) ─── */
+function ContributorCard({ contributor }) {
   const [hovered, setHovered] = useState(false);
 
   return (
     <div
       className="relative bg-white rounded-2xl border border-gray-100 shadow-md overflow-hidden
-                 transition-all duration-300 hover:shadow-xl hover:-translate-y-1"
-      style={{ animationDelay: `${index * 150}ms` }}
+                 transition-all duration-300 hover:shadow-xl max-w-2xl mx-auto"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
       {/* Top gradient bar */}
       <div className={`h-2 w-full bg-gradient-to-r ${contributor.gradient}`} />
 
-      <div className="p-8 flex flex-col items-center text-center">
-        {/* Avatar */}
+      <div className="p-8 sm:p-10 flex flex-col items-center text-center">
+        {/* Photo */}
         <div
-          className={`w-20 h-20 rounded-full bg-gradient-to-br ${contributor.gradient}
-                       flex items-center justify-center text-white text-2xl font-bold
-                       shadow-lg mb-4 transition-transform duration-300 ${hovered ? 'scale-110' : 'scale-100'}`}
+          className={`w-32 h-32 rounded-full overflow-hidden border-4 border-teal-200
+                       shadow-lg mb-6 transition-transform duration-300 ${hovered ? 'scale-105' : 'scale-100'}`}
         >
-          {contributor.initials}
+          {contributor.image ? (
+            <img
+              src={contributor.image}
+              alt={contributor.name}
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <div
+              className={`w-full h-full bg-gradient-to-br ${contributor.gradient}
+                           flex items-center justify-center text-white text-3xl font-bold`}
+            >
+              {contributor.initials}
+            </div>
+          )}
         </div>
 
         {/* Name */}
-        <h3 className="text-xl font-bold text-navy-900 mb-1">{contributor.name}</h3>
+        <h3 className="text-2xl font-bold text-navy-900 mb-1">{contributor.name}</h3>
 
-        {/* Affiliation exactly as specified */}
-        <p className="text-teal-700 font-semibold text-sm mb-3">
-          Student at Chandigarh University
+        {/* Role */}
+        <p className="text-teal-700 font-semibold text-sm mb-4">
+          {contributor.role} — Chandigarh University
+        </p>
+
+        {/* Description */}
+        <p className="text-gray-600 text-sm leading-relaxed max-w-lg">
+          {contributor.description}
         </p>
       </div>
 
       {/* Decorative corner accent */}
       <div
-        className={`absolute bottom-0 right-0 w-16 h-16 rounded-tl-full opacity-10
+        className={`absolute bottom-0 right-0 w-20 h-20 rounded-tl-full opacity-10
                      bg-gradient-to-br ${contributor.gradient}`}
       />
     </div>
@@ -158,7 +174,7 @@ export default function Credits() {
             Credits &amp; Contributors
           </h1>
           <p className="text-lg text-teal-100/80 max-w-xl mx-auto leading-relaxed">
-            The team and open-source resources that made CardioAI possible.
+            The creator and open-source resources that made CardioAI possible.
           </p>
         </div>
       </div>
@@ -169,28 +185,56 @@ export default function Credits() {
           <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full
                           bg-teal-50 text-teal-700 text-sm font-semibold mb-4 border border-teal-200">
             <Award className="w-4 h-4" />
-            Project Team
+            Developer
           </div>
-          <h2 className="text-3xl font-bold text-navy-900 mb-3">Meet the Contributors</h2>
+          <h2 className="text-3xl font-bold text-navy-900 mb-3">About the Creator</h2>
           <p className="text-gray-500 max-w-lg mx-auto text-sm">
-            CardioAI was built as an educational prototype.{' '}
-            <span className="italic text-gray-400">
-              Contributor roles may be updated as the project evolves.
-            </span>
+            The person behind CardioAI — built with passion for AI and healthcare.
           </p>
         </div>
 
-        {/* Cards grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 mb-4">
-          {CONTRIBUTORS.map((contributor, index) => (
-            <ContributorCard key={contributor.id} contributor={contributor} index={index} />
+        {/* Single featured card */}
+        <div className="mb-8">
+          {CONTRIBUTORS.map((contributor) => (
+            <ContributorCard key={contributor.id} contributor={contributor} />
           ))}
         </div>
 
-        {/* Note */}
-        <p className="text-center text-xs text-gray-400 mt-6 italic">
-          Note: Individual role descriptions will be updated to reflect each contributor's specific contributions.
-        </p>
+        {/* About the Project */}
+        <div className="max-w-2xl mx-auto mt-12 bg-white rounded-2xl border border-gray-100 shadow-sm p-8 sm:p-10">
+          <h3 className="text-xl font-bold text-navy-900 mb-4 flex items-center gap-2">
+            <Heart className="w-5 h-5 text-teal-500" />
+            About the Project
+          </h3>
+          <div className="space-y-4 text-sm text-gray-600 leading-relaxed">
+            <p>
+              This project, <span className="font-semibold text-navy-900">Heart Disease Detection</span>, aims to predict
+              the possibility of heart disease using Machine Learning techniques and relevant medical attributes.
+              The system analyzes input data and uses a trained machine learning model to identify patterns associated
+              with heart disease. The primary goal is to demonstrate how data science and AI can contribute to healthcare
+              by supporting early risk assessment and informed decision-making.
+            </p>
+            <p>
+              <span className="font-semibold text-navy-900">Why I Built This:</span> I built this project out of
+              curiosity and a desire to understand how technology can make a meaningful impact on people's lives.
+              Heart disease is a major global health concern, and I wanted to explore how Machine Learning could be
+              used to analyze medical data and assist in identifying potential health risks.
+            </p>
+            <p>
+              Through this project, I aimed to strengthen my practical knowledge of Machine Learning, data preprocessing,
+              model training, and prediction while working on a real-world problem.
+            </p>
+            <p>
+              <span className="font-semibold text-navy-900">Goal:</span> My goal is to continue learning, experimenting,
+              and building projects that combine technology with practical applications. This project is one step in my
+              journey toward becoming a skilled developer and contributing to the field of AI and Machine Learning.
+            </p>
+            <p className="text-xs text-gray-400 italic mt-4 pt-4 border-t border-gray-100">
+              <strong>Note:</strong> This project is developed for educational purposes and is not intended to replace
+              professional medical diagnosis or advice.
+            </p>
+          </div>
+        </div>
       </section>
 
       {/* ── Divider ── */}

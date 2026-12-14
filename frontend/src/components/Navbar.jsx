@@ -116,13 +116,17 @@ export default function Navbar({ onToggleSidebar }) {
                   onClick={() => setUserMenuOpen(v => !v)}
                   className="flex items-center gap-2 px-2.5 py-1.5 bg-slate-100/80 hover:bg-slate-200/80 rounded-xl transition-colors duration-150 border border-slate-200/80"
                 >
-                  <div className="w-6 h-6 bg-gradient-to-br from-teal-500 to-teal-700 rounded-full flex items-center justify-center">
-                    <span className="text-white text-[11px] font-bold">
-                      {user.phone ? user.phone.slice(-2) : user.email ? user.email[0].toUpperCase() : 'U'}
-                    </span>
+                  <div className="w-6 h-6 bg-gradient-to-br from-teal-500 to-teal-700 rounded-full flex items-center justify-center overflow-hidden">
+                    {user.photoURL ? (
+                      <img src={user.photoURL} alt={user.name || 'User'} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                    ) : (
+                      <span className="text-white text-[11px] font-bold">
+                        {user.name ? user.name[0].toUpperCase() : user.email ? user.email[0].toUpperCase() : 'U'}
+                      </span>
+                    )}
                   </div>
                   <span className="text-xs font-bold text-navy-950 hidden md:block max-w-[120px] truncate">
-                    {user.phone || user.email}
+                    {user.name || user.email}
                   </span>
                   <ChevronDown className={clsx('w-3.5 h-3.5 text-slate-500 transition-transform', userMenuOpen && 'rotate-180')} />
                 </button>
@@ -130,12 +134,20 @@ export default function Navbar({ onToggleSidebar }) {
                 {userMenuOpen && (
                   <div className="absolute right-0 mt-2 w-48 bg-white rounded-2xl shadow-3d-hover border border-slate-200 py-1.5 z-50">
                     <Link
-                      to="/dashboard"
+                      to="/profile"
                       onClick={() => setUserMenuOpen(false)}
                       className="flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-teal-50 hover:text-teal-700 transition-colors"
                     >
                       <User className="w-3.5 h-3.5 text-teal-600" />
-                      Overview
+                      Profile Overview
+                    </Link>
+                    <Link
+                      to="/dashboard"
+                      onClick={() => setUserMenuOpen(false)}
+                      className="flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-teal-50 hover:text-teal-700 transition-colors"
+                    >
+                      <Activity className="w-3.5 h-3.5 text-teal-600" />
+                      Dashboard
                     </Link>
                     <hr className="border-slate-100 my-1" />
                     <button

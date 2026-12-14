@@ -3,7 +3,7 @@ import { NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
 import { 
   Heart, Activity, LayoutDashboard, FileText, Upload, 
   HelpCircle, Settings, LogOut, LogIn, User, ChevronRight, 
-  X, Shield, CheckCircle, BarChart2, BookOpen
+  X, Shield, CheckCircle, BarChart2, BookOpen, Award
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import clsx from 'clsx';
@@ -147,23 +147,40 @@ export default function Sidebar({ isOpen, onClose }) {
             </div>
           </div>
 
+          {/* CREDITS */}
+          <div className="space-y-1">
+            <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 px-3">
+              Credits
+            </span>
+            <div className="space-y-1 pt-1">
+              <NavLink to="/credits" onClick={onClose} className={navItemClass('/credits')}>
+                <Award className="w-4 h-4 text-amber-500" />
+                <span>Credits &amp; Acknowledgements</span>
+              </NavLink>
+            </div>
+          </div>
+
         </div>
 
         {/* Bottom User Area */}
         <div className="p-3 border-t border-slate-200/80 bg-slate-50/60">
           {user ? (
             <div className="flex items-center justify-between p-2 rounded-xl bg-white border border-slate-200/80 shadow-3d-sm">
-              <div className="flex items-center gap-2.5 truncate mr-2">
-                <div className="w-8 h-8 rounded-full bg-gradient-to-br from-teal-500 to-teal-700 text-white font-bold text-xs flex items-center justify-center flex-shrink-0">
-                  {user.phone ? user.phone.slice(-2) : user.email ? user.email[0].toUpperCase() : 'U'}
+              <Link to="/profile" onClick={onClose} className="flex items-center gap-2.5 truncate mr-2 group">
+                <div className="w-8 h-8 rounded-full bg-gradient-to-br from-teal-500 to-teal-700 text-white font-bold text-xs flex items-center justify-center flex-shrink-0 overflow-hidden">
+                  {user.photoURL ? (
+                    <img src={user.photoURL} alt={user.name || 'User'} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                  ) : (
+                    user.name ? user.name[0].toUpperCase() : user.email ? user.email[0].toUpperCase() : 'U'
+                  )}
                 </div>
                 <div className="truncate">
-                  <p className="text-xs font-bold text-navy-950 truncate">
-                    {user.phone || user.email || 'Signed In'}
+                  <p className="text-xs font-bold text-navy-950 truncate group-hover:text-teal-700 transition-colors">
+                    {user.name || user.email || 'Signed In'}
                   </p>
-                  <p className="text-[10px] text-teal-700 font-medium">Verified Profile</p>
+                  <p className="text-[10px] text-teal-700 font-medium">View Profile</p>
                 </div>
-              </div>
+              </Link>
               <button 
                 onClick={handleLogout}
                 className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors"

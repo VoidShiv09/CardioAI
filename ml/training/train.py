@@ -143,9 +143,39 @@ def train_and_evaluate():
     X_train_scaled = scaler.transform(X_train)
     X_test_scaled = scaler.transform(X_test)
 
-    # Train model
-    print("Training regularized Logistic Regression classifier...")
-    clf = CardioLogisticRegression(lr=0.08, reg=0.1, epochs=5000)
+    # -----------------------------------------------------------------------
+    # Feature index reference (post-scaling, feature order unchanged):
+    #   0=age, 1=sex, 2=cp, 3=trestbps, 4=chol, 5=fbs,
+    #   6=restecg, 7=thalach, 8=exang, 9=oldpeak, 10=slope, 11=ca, 12=thal
+    #
+    # Clinical constraints — these features must have non-negative weights
+    # to respect well-established physiological and epidemiological evidence:
+    #   age      (0): older age = higher risk
+    #   sex      (1): male sex = higher risk in Cleveland cohort
+    #   cp       (2): higher cp value in UCI = more asymptomatic + higher disease rate
+    #   trestbps (3): higher resting BP = higher risk
+    #   chol     (4): higher cholesterol = higher risk
+    #   fbs      (5): elevated fasting blood sugar = higher risk (must be non-negative;
+    #                 the unconstrained model produced a spurious negative weight here
+    #                 because fbs is nearly uncorrelated with disease in this cohort,
+    #                 but a negative weight is clinically wrong)
+    #   restecg  (6): abnormal ECG = higher risk
+    #   exang    (8): exercise-induced angina = higher risk
+    #   oldpeak  (9): larger ST depression = higher risk
+    #   ca       (11): more blocked vessels = higher risk
+    #   thal     (12): abnormal thalassemia = higher risk
+    #
+    # thalach (7): UNCONSTRAINED — higher max exercise HR = lower risk (negative weight is correct)
+    # slope  (10): UNCONSTRAINED — dataset-specific direction
+    # -----------------------------------------------------------------------
+    NON_NEGATIVE_IDX = [0, 1, 2, 3, 4, 5, 6, 8, 9, 11, 12]
+
+    print("Training constrained L-BFGS-B Logistic Regression classifier...")
+    clf = CardioLogisticRegression(
+        reg=0.1,
+        non_negative_idx=NON_NEGATIVE_IDX,
+        min_weight_floor=0.0,
+    )
     clf.fit(X_train_scaled, y_train)
 
     # Predictions

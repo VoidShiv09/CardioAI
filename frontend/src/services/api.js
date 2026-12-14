@@ -37,10 +37,15 @@ export const uploadReport = (files) => {
 
 export const downloadReportPdf = (data) => api.post('/reports/pdf', data, { responseType: 'blob' })
 
-// Phone Number + OTP Authentication
-export const sendOtp = (phone) => api.post('/auth/otp/send', { phone })
-export const verifyOtp = (phone, otp) => api.post('/auth/otp/verify', { phone, otp })
-
+// Firebase Session & Profile Sync
+export const syncFirebaseSession = () => api.post('/auth/session')
 export const getMe = () => api.get('/auth/me')
+export const updateUserProfile = (data) => api.put('/auth/profile', data)
+
+// Multilingual Medical & Project-Support AI Assistant
+export const getAssistantLanguages = () => api.get('/assistant/languages')
+export const sendAssistantMessage = (data) => api.post('/assistant/chat', data)
+export const getAssistantPreference = () => api.get('/assistant/preference')
+export const saveAssistantPreference = (language) => api.put('/assistant/preference', { language })
 
 export default api

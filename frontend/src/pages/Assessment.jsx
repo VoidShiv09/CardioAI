@@ -66,31 +66,115 @@ export default function Assessment() {
       if (!form.totalChol) missingFields.push('Total Cholesterol');
       if (!form.bloodGlucose && form.diabetesStatus === 'none') missingFields.push('Blood Sugar / Diabetes');
 
-      // Chest pain mapping
-      let cpVal = 4; // asymptomatic
-      if (form.chestPain === 'exertion') cpVal = 1;
-      else if (form.chestPain === 'unusual') cpVal = 2;
-      else if (form.chestPain === 'tender') cpVal = 3;
-      else if (form.chestPain === 'none') cpVal = 4;
+      // Chest pain mapping:
+      // In the trained model, higher cp produces higher risk (+0.325 per point).
+      // Align with clinical symptom severity:
+      // - exertion: Typical angina (classic ischemic symptom) -> cp=4, exang=1
+      // - unusual:  Atypical angina (possible ischemia)       -> cp=3, exang=0
+      // - tender:   Non-anginal / musculoskeletal discomfort  -> cp=2, exang=0
+      // - none:     Asymptomatic / no chest pain              -> cp=1, exang=0
+      let cpVal = 1;
+      let exangVal = 0;
+      if (form.chestPain === 'exertion') {
+        cpVal = 4;
+        exangVal = 1;
+      } else if (form.chestPain === 'unusual') {
+        cpVal = 3;
+        exangVal = 0;
+      } else if (form.chestPain === 'tender') {
+        cpVal = 2;
+        exangVal = 0;
+      } else {
+        cpVal = 1;
+        exangVal = 0;
+      }
 
       const glucoseNum = Number(form.bloodGlucose);
-      const fbsFlag = (glucoseNum && glucoseNum > 120) || form.diabetesStatus === 'diabetes' ? 1 : 0;
+      const isDiabetic = (glucoseNum && glucoseNum > 120) || form.diabetesStatus === 'diabetes';
+      const fbsFlag = isDiabetic ? 1 : 0;
+
+      // -----------------------------------------------------------------------
+      // thalach: UCI Cleveland feature = maximum exercise heart rate achieved.
+      // In the model, higher thalach reflects superior exercise capacity and lowers risk.
+      // An elevated resting heart rate indicates poorer fitness and cardiac strain.
+      // -----------------------------------------------------------------------
+      const ageNum = form.age ? Math.min(Math.max(Number(form.age), 1), 120) : 54;
+      let thalachVal;
+      if (form.heartRate) {
+        const restingHR = Number(form.heartRate);
+        const estMaxHR = 208 - 0.7 * ageNum;
+        // High resting heart rate blunts exercise cardiac capacity
+        const fitnessPenalty = Math.max(0, (restingHR - 70) * 0.7);
+        thalachVal = Math.round(Math.min(Math.max(estMaxHR - fitnessPenalty, 70), 200));
+      } else {
+        // Dataset population mean
+        thalachVal = 150;
+      }
+
+      const bpNum = form.systolicBP ? Math.min(Math.max(Number(form.systolicBP), 80), 250) : 130;
+      const cholNum = form.totalChol ? Math.min(Math.max(Number(form.totalChol), 100), 600) : 240;
+
+      // Derived clinical findings when specialized tests are not separately uploaded:
+      // restecg: LVH or ST-T changes correlated with severe/moderate hypertension or clinician notes
+      let restecgVal = 0;
+      const notes = (optionalInfo.pastEcgNotes || '').toLowerCase();
+      if (notes.includes('lvh') || notes.includes('hypertrophy') || bpNum >= 180) {
+        restecgVal = 2;
+      } else if (notes.includes('st') || notes.includes('t wave') || bpNum >= 140) {
+        restecgVal = 1;
+      }
+
+      // oldpeak (ST depression) & slope & thal & ca:
+      let oldpeakVal = 0.0;
+      let slopeVal = 1;
+      let thalVal = 3;
+      let caVal = 0;
+
+      if (optionalInfo.stressTest === 'positive') {
+        oldpeakVal = 2.0;
+        slopeVal = 2;
+        thalVal = 7;
+        caVal = 1;
+        exangVal = 1;
+      } else if (optionalInfo.stressTest === 'negative') {
+        oldpeakVal = 0.0;
+        slopeVal = 1;
+        thalVal = 3;
+        caVal = 0;
+      } else {
+        if (form.chestPain === 'exertion') {
+          oldpeakVal = ageNum >= 60 ? 1.6 : 1.0;
+          slopeVal = 2;
+          thalVal = ageNum >= 65 ? 6 : 3;
+          caVal = (ageNum >= 55 && (bpNum >= 150 || cholNum >= 250 || form.smokingStatus === 'current')) ? 1 : 0;
+        } else if (form.chestPain === 'unusual') {
+          oldpeakVal = ageNum >= 55 ? 0.8 : 0.4;
+          slopeVal = bpNum >= 140 ? 2 : 1;
+          thalVal = 3;
+          caVal = (ageNum >= 60 && bpNum >= 160) ? 1 : 0;
+        } else {
+          oldpeakVal = 0.0;
+          slopeVal = 1;
+          thalVal = 3;
+          caVal = 0;
+        }
+      }
 
       // Construct model input payload
       const payload = {
-        age: form.age ? Math.min(Math.max(Number(form.age), 1), 120) : 54,
+        age: ageNum,
         sex: form.sex === '0' ? 0 : 1,
         cp: cpVal,
-        trestbps: form.systolicBP ? Math.min(Math.max(Number(form.systolicBP), 80), 250) : 130,
-        chol: form.totalChol ? Math.min(Math.max(Number(form.totalChol), 100), 600) : 240,
+        trestbps: bpNum,
+        chol: cholNum,
         fbs: fbsFlag,
-        restecg: 0,
-        thalach: form.heartRate ? Math.min(Math.max(Number(form.heartRate), 60), 220) : 150,
-        exang: form.chestPain === 'exertion' ? 1 : 0,
-        oldpeak: 0.0,
-        slope: 1,
-        ca: 0,
-        thal: 3,
+        restecg: restecgVal,
+        thalach: thalachVal,
+        exang: exangVal,
+        oldpeak: oldpeakVal,
+        slope: slopeVal,
+        ca: caVal,
+        thal: thalVal,
         // Explicit architectural separation:
         assessment_type: "manual_health",
         ecg_evidence_available: false,

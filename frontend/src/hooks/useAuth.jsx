@@ -1,59 +1,94 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { getMe, sendOtp as apiSendOtp, verifyOtp as apiVerifyOtp } from '../services/api';
+import {
+  onAuthStateChanged,
+  signOut,
+  signInWithPopup,
+} from 'firebase/auth';
+import { auth, googleProvider, isFirebaseConfigured } from '../config/firebase';
+import { syncFirebaseSession } from '../services/api';
 
 const AuthContext = createContext(null);
+
+function formatFirebaseUser(fbUser) {
+  if (!fbUser) return null;
+  return {
+    uid: fbUser.uid,
+    email: fbUser.email || null,
+    name: fbUser.displayName || fbUser.email?.split('@')[0] || 'User',
+    photoURL: fbUser.photoURL || null,
+    emailVerified: fbUser.emailVerified,
+    providerId: fbUser.providerData?.[0]?.providerId || 'google.com',
+  };
+}
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(() => localStorage.getItem('cardioai_token'));
   const [loading, setLoading] = useState(true);
 
-  const logout = useCallback(() => {
+  useEffect(() => {
+    if (!isFirebaseConfigured || !auth) {
+      setLoading(false);
+      return;
+    }
+
+    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
+      if (fbUser) {
+        try {
+          const idToken = await fbUser.getIdToken();
+          localStorage.setItem('cardioai_token', idToken);
+          setToken(idToken);
+          setUser(formatFirebaseUser(fbUser));
+
+          // Sync safe profile metadata with backend (non-blocking)
+          syncFirebaseSession().catch(() => {});
+        } catch {
+          localStorage.removeItem('cardioai_token');
+          setToken(null);
+          setUser(null);
+        }
+      } else {
+        localStorage.removeItem('cardioai_token');
+        setToken(null);
+        setUser(null);
+      }
+      setLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, []);
+
+  const logout = useCallback(async () => {
+    if (auth) {
+      await signOut(auth);
+    }
     localStorage.removeItem('cardioai_token');
     setToken(null);
     setUser(null);
   }, []);
 
-  const setAuth = useCallback((newToken, userData) => {
-    localStorage.setItem('cardioai_token', newToken);
-    setToken(newToken);
-    setUser(userData);
+  const loginWithGoogle = useCallback(async () => {
+    if (!auth || !googleProvider) throw new Error('Firebase is not configured.');
+    const result = await signInWithPopup(auth, googleProvider);
+    const idToken = await result.user.getIdToken();
+    localStorage.setItem('cardioai_token', idToken);
+    setToken(idToken);
+    setUser(formatFirebaseUser(result.user));
+    return result.user;
   }, []);
-
-  const sendPhoneOtp = useCallback(async (phone) => {
-    const res = await apiSendOtp(phone);
-    return res.data;
-  }, []);
-
-  const verifyPhoneOtp = useCallback(async (phone, otp) => {
-    const res = await apiVerifyOtp(phone, otp);
-    const { access_token, phone: userPhone, name } = res.data;
-    setAuth(access_token, { phone: userPhone, name });
-    return res.data;
-  }, [setAuth]);
-
-  useEffect(() => {
-    if (!token) {
-      setLoading(false);
-      return;
-    }
-    getMe()
-      .then(res => setUser(res.data))
-      .catch(() => logout())
-      .finally(() => setLoading(false));
-  }, [token, logout]);
 
   return (
-    <AuthContext.Provider value={{
-      user,
-      token,
-      loading,
-      setAuth,
-      logout,
-      sendPhoneOtp,
-      verifyPhoneOtp,
-      isAuthenticated: !!user,
-    }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        token,
+        loading,
+        isFirebaseConfigured,
+        logout,
+        loginWithGoogle,
+        isAuthenticated: !!user,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

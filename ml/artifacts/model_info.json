@@ -20,14 +20,14 @@
     "thal"
   ],
   "evaluation": {
-    "accuracy": 0.8983,
-    "precision": 0.875,
+    "accuracy": 0.9153,
+    "precision": 0.913,
     "recall": 0.875,
-    "f1_score": 0.875,
-    "roc_auc": 0.9476,
+    "f1_score": 0.8936,
+    "roc_auc": 0.9714,
     "confusion_matrix": {
-      "true_negatives": 32,
-      "false_positives": 3,
+      "true_negatives": 33,
+      "false_positives": 2,
       "false_negatives": 3,
       "true_positives": 21
     },
@@ -35,6 +35,6 @@
     "n_test_samples": 59,
     "test_split_ratio": 0.2
   },
-  "training_date": "2026-10-29T11:20:33.283838+00:00",
+  "training_date": "2026-10-29T19:28:37.965724+00:00",
   "disclaimer": "CardioAI is an educational machine-learning prototype. Estimates are based on historical patterns in the UCI Cleveland dataset and do NOT constitute a medical diagnosis."
 }

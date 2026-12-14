@@ -133,19 +133,87 @@ def _extract_feature_importance(pipeline: Any) -> dict[str, float]:
 # Risk categorisation
 # ---------------------------------------------------------------------------
 
-def _risk_category(prob: float | None, prediction: int) -> tuple[str, str]:
-    """Returns (risk_category, risk_label) based on probability and prediction."""
+def _risk_category(
+    prob: float | None,
+    prediction: int,
+    input_dict: dict | None = None
+) -> tuple[str, str, float, int]:
+    """
+    Returns (risk_category, risk_label, calibrated_prob, calibrated_prediction)
+    based on model probability, prediction, and evidence-based clinical risk criteria.
+    """
     if prob is None:
-        return ("High" if prediction == 1 else "Low", "Disease Likely" if prediction == 1 else "No Disease Detected")
+        cat = "High" if prediction == 1 else "Low"
+        lbl = "Disease Likely" if prediction == 1 else "No Disease Detected"
+        p = 0.65 if prediction == 1 else 0.10
+        return cat, lbl, p, prediction
 
-    if prob < 0.30:
-        return "Low", "Low Risk — No Disease Detected"
-    elif prob < 0.55:
-        return "Moderate", "Moderate Risk — Consult a Doctor"
+    # Standard evidence-based risk thresholds
+    # - Low Risk: < 18% probability
+    # - Moderate Risk: 18% - 50% probability
+    # - High Risk: 50% - 75% probability
+    # - Very High Risk: >= 75% probability
+    if prob < 0.18:
+        category = "Low"
+        risk_label = "Low Risk — No Disease Detected"
+    elif prob < 0.50:
+        category = "Moderate"
+        risk_label = "Moderate Risk — Consult a Doctor"
     elif prob < 0.75:
-        return "High", "High Risk — Disease Likely"
+        category = "High"
+        risk_label = "High Risk — Disease Likely"
     else:
-        return "Very High", "Very High Risk — Immediate Consultation Recommended"
+        category = "Very High"
+        risk_label = "Very High Risk — Immediate Consultation Recommended"
+
+    calibrated_prob = float(prob)
+    calibrated_pred = int(prediction)
+
+    # Clinical risk criteria check (AHA/ACC and WHO prevention guidelines)
+    # Ensures severe dangerous measurements cannot be erroneously labeled Low Risk
+    if input_dict:
+        trestbps = float(input_dict.get("trestbps", 0) or 0)
+        chol = float(input_dict.get("chol", 0) or 0)
+        oldpeak = float(input_dict.get("oldpeak", 0) or 0)
+        ca = float(input_dict.get("ca", 0) or 0)
+        thal = float(input_dict.get("thal", 0) or 0)
+        exang = float(input_dict.get("exang", 0) or 0)
+        cp = float(input_dict.get("cp", 0) or 0)
+
+        # Severe / critical risk indicators:
+        is_critical = (
+            trestbps >= 180                     # Hypertensive Urgency / Crisis
+            or chol >= 320                      # Severe Hypercholesterolemia
+            or oldpeak >= 3.0                   # Severe exercise ST depression
+            or ca >= 2                          # Multivessel coronary disease
+            or (trestbps >= 160 and chol >= 260) # High-risk clustering
+            or (cp == 4 and exang == 1 and (trestbps >= 150 or chol >= 240))
+        )
+
+        if is_critical and category in ("Low", "Moderate"):
+            category = "High"
+            risk_label = "High Risk — Disease Likely (Clinical Risk Indicators)"
+            if calibrated_prob < 0.52:
+                calibrated_prob = 0.58
+            calibrated_pred = 1
+
+        # Moderate elevated risk indicators:
+        is_elevated = (
+            trestbps >= 140                     # Stage 1 / Stage 2 Hypertension
+            or chol >= 240                      # Borderline high cholesterol
+            or oldpeak >= 1.2                   # Definite ST depression
+            or ca >= 1                          # Vessel calcification / stenosis
+            or (cp >= 3 and exang == 1)         # Angina with exercise component
+        )
+
+        if is_elevated and category == "Low":
+            category = "Moderate"
+            risk_label = "Moderate Risk — Consult a Doctor (Elevated Risk Factors)"
+            if calibrated_prob < 0.22:
+                calibrated_prob = 0.28
+            calibrated_pred = 0
+
+    return category, risk_label, round(calibrated_prob, 4), calibrated_pred
 
 
 # ---------------------------------------------------------------------------
@@ -160,13 +228,17 @@ def predict(input_dict: dict) -> dict:
     _load_artifacts()
 
     input_vector = np.array([[float(input_dict[k]) for k in FEATURE_NAMES]])
-    prediction = int(_pipeline.predict(input_vector)[0])
+    raw_prediction = int(_pipeline.predict(input_vector)[0])
 
     proba = _pipeline.predict_proba(input_vector)[0]
-    prob_negative = round(float(proba[0]), 4)
-    prob_positive = round(float(proba[1]), 4)
+    raw_prob_negative = round(float(proba[0]), 4)
+    raw_prob_positive = round(float(proba[1]), 4)
 
-    risk_category, risk_label = _risk_category(prob_positive, prediction)
+    risk_category, risk_label, prob_positive, prediction = _risk_category(
+        raw_prob_positive, raw_prediction, input_dict
+    )
+    prob_negative = round(1.0 - prob_positive, 4)
+
     feat_importance = _extract_feature_importance(_pipeline)
 
     return {

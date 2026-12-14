@@ -18,7 +18,7 @@ load_dotenv(Path(__file__).parent.parent / ".env", override=False)
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, predict, reports, statistics
+from app.api import auth, predict, reports, statistics, assistant
 
 UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", "uploads"))
 
@@ -58,6 +58,7 @@ app.include_router(predict.router, prefix="/api")
 app.include_router(reports.router, prefix="/api")
 app.include_router(auth.router, prefix="/api")
 app.include_router(statistics.router, prefix="/api")
+app.include_router(assistant.router, prefix="/api")
 
 
 # ── Health check ──────────────────────────────────────────────────────────────
